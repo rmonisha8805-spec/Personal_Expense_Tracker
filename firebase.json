@@ -1,0 +1,28 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "personal-expense-tracker-sm38",
+          "appId": "1:1025693287200:android:3cf11dcbd9b26996f20d45",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "personal-expense-tracker-sm38",
+          "configurations": {
+            "android": "1:1025693287200:android:3cf11dcbd9b26996f20d45"
+          }
+        }
+      }
+    }
+  }
+}

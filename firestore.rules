@@ -1,0 +1,344 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (MoneyNest / personal_expense_tracker)
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (must equal request.auth.uid)
+// Fields:
+//   - uid: string (required, immutable, matches userId and request.auth.uid)
+//   - fullName: string (required, 2..60 characters)
+//   - username: string (required, immutable, 3..20 chars, ^[a-zA-Z0-9_]+$)
+//   - usernameLower: string (required, immutable, equals username.lower())
+//   - email: string (required, immutable, matches request.auth.token.email)
+//   - age: int (optional, 13..120 when present; editable from Profile)
+//   - gender: string (optional, one of allowed values below)
+//   - profession: string (required, 2..60 characters)
+//   - monthlyIncome: int or float (optional; > 0 and <= 1000000000 when present;
+//     may be removed by owner during intentional Reset Database)
+//   - createdAt: timestamp (required, immutable, server timestamp on create)
+//   - updatedAt: timestamp (required, server timestamp on create and update)
+// Note: Passwords are NEVER stored in Firestore.
+//
+// Subcollection: users/{userId}/expenses
+// Document ID: {expenseId}
+// Fields:
+//   - title: string (required, 1..60 characters)
+//   - amount: int or float (required, > 0 and <= 100000000)
+//   - category: string (required, one of the 11 allowed categories)
+//   - date: timestamp (required)
+//   - createdAt: timestamp (required, immutable, server timestamp on create)
+//   - updatedAt: timestamp (required, server timestamp on create and update)
+//
+// Subcollection: users/{userId}/goals
+// Document ID: {goalId}
+// Fields:
+//   - title: string (required, 1..60 characters)
+//   - targetAmount: int or float (required, > 0 and <= 1000000000)
+//   - currentAmount: int or float (required, >= 0 and <= 1000000000)
+//   - createdAt: timestamp (required, immutable, server timestamp on create)
+//   - updatedAt: timestamp (required, server timestamp on create and update)
+//
+// Collection: usernames
+// Document ID: {usernameLower} (lowercase unique username)
+// Fields:
+//   - uid: string (required, immutable, matches request.auth.uid)
+//   - createdAt: timestamp (required, immutable, server timestamp on create)
+// Note: Contains NO email addresses or personal details. Client reads, updates,
+// and deletes are completely blocked.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged(data, userId) {
+      return data.uid == userId && data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidGender(data) {
+      return !('gender' in data) ||
+        (data.gender is string &&
+          data.gender in [
+            'Male',
+            'Female',
+            'Non-binary',
+            'Prefer not to say'
+          ]);
+    }
+
+    function isValidAge(data) {
+      return !('age' in data) ||
+        (data.age is int && data.age >= 13 && data.age <= 120);
+    }
+
+    function isValidMonthlyIncome(data) {
+      return !('monthlyIncome' in data) ||
+        ((data.monthlyIncome is int || data.monthlyIncome is float) &&
+          data.monthlyIncome > 0 &&
+          data.monthlyIncome <= 1000000000);
+    }
+
+    function isValidExpenseCategory(category) {
+      return category is string &&
+        category in [
+          'Food',
+          'Groceries',
+          'Water',
+          'Electricity',
+          'Rent',
+          'Transport',
+          'Education',
+          'Healthcare',
+          'Shopping',
+          'Entertainment',
+          'Others'
+        ];
+    }
+
+    // ---------------------------------------------------------
+    // Domain Validator Functions
+    // ---------------------------------------------------------
+
+    function isValidUser(data, userId) {
+      let requiredFields = [
+        'uid',
+        'fullName',
+        'username',
+        'usernameLower',
+        'email',
+        'profession',
+        'createdAt',
+        'updatedAt'
+      ];
+      let allowedFields = [
+        'uid',
+        'fullName',
+        'username',
+        'usernameLower',
+        'email',
+        'age',
+        'gender',
+        'profession',
+        'monthlyIncome',
+        'profilePhotoUrl',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return data.keys().hasAll(requiredFields) &&
+        data.keys().hasOnly(allowedFields) &&
+        data.uid is string &&
+        uidUnchanged(data, userId) &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 60 &&
+        data.username is string &&
+        data.username.size() >= 3 &&
+        data.username.size() <= 20 &&
+        data.username.matches('^[a-zA-Z0-9_]+$') &&
+        data.usernameLower is string &&
+        data.usernameLower.size() >= 3 &&
+        data.usernameLower.size() <= 20 &&
+        data.usernameLower.matches('^[a-z0-9_]+$') &&
+        data.usernameLower == data.username.lower() &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 254 &&
+        request.auth.token.email is string &&
+        data.email == request.auth.token.email &&
+        isValidAge(data) &&
+        isValidGender(data) &&
+        data.profession is string &&
+        data.profession.size() >= 2 &&
+        data.profession.size() <= 60 &&
+        isValidMonthlyIncome(data) &&
+        (!('profilePhotoUrl' in data) ||
+          (data.profilePhotoUrl is string &&
+            data.profilePhotoUrl.size() > 0 &&
+            data.profilePhotoUrl.size() <= 2048)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      let requiredFields = [
+        'title',
+        'amount',
+        'category',
+        'date',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return data.keys().hasAll(requiredFields) &&
+        data.keys().hasOnly(requiredFields) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 60 &&
+        (data.amount is int || data.amount is float) &&
+        data.amount > 0 &&
+        data.amount <= 100000000 &&
+        isValidExpenseCategory(data.category) &&
+        data.date is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGoal(data) {
+      let requiredFields = [
+        'title',
+        'targetAmount',
+        'currentAmount',
+        'createdAt',
+        'updatedAt'
+      ];
+
+      return data.keys().hasAll(requiredFields) &&
+        data.keys().hasOnly(requiredFields) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 60 &&
+        (data.targetAmount is int || data.targetAmount is float) &&
+        data.targetAmount > 0 &&
+        data.targetAmount <= 1000000000 &&
+        (data.currentAmount is int || data.currentAmount is float) &&
+        data.currentAmount >= 0 &&
+        data.currentAmount <= 1000000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameReservation(data, usernameLower) {
+      return usernameLower.matches('^[a-z0-9_]{3,20}$') &&
+        data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // User Profiles (private to the owner only)
+    // ---------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time &&
+        !exists(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)) &&
+        getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == userId;
+
+      // Mutable fields include profile details, profilePhotoUrl, and updatedAt.
+      // Identity fields (uid, username, usernameLower, email, createdAt) remain strictly immutable.
+      allow update: if isOwner(userId) &&
+        isValidUser(request.resource.data, userId) &&
+        uidNotModified() &&
+        request.resource.data.username == resource.data.username &&
+        request.resource.data.usernameLower == resource.data.usernameLower &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data
+          .diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'fullName',
+            'age',
+            'gender',
+            'profession',
+            'monthlyIncome',
+            'profilePhotoUrl',
+            'updatedAt'
+          ]);
+
+      // Client-side profile deletion is disabled so username reservations
+      // cannot be orphaned.
+      allow delete: if false;
+
+      // -------------------------------------------------------
+      // User Expenses (strictly scoped to the authenticated owner)
+      // -------------------------------------------------------
+
+      match /expenses/{expenseId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidExpense(request.resource.data) &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+
+        allow update: if isOwner(userId) &&
+          isValidExpense(request.resource.data) &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time;
+
+        allow delete: if isOwner(userId);
+      }
+
+      // -------------------------------------------------------
+      // User Savings Goals (strictly scoped to the authenticated owner)
+      // -------------------------------------------------------
+
+      match /goals/{goalId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidGoal(request.resource.data) &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+
+        allow update: if isOwner(userId) &&
+          isValidGoal(request.resource.data) &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time;
+
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Username Uniqueness Locks (zero client reads, no emails)
+    // ---------------------------------------------------------
+
+    match /usernames/{usernameLower} {
+      allow read: if false;
+
+      allow create: if isAuthenticated() &&
+        isValidUsernameReservation(request.resource.data, usernameLower) &&
+        request.resource.data.createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == usernameLower;
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Default Deny (blocks all unrelated collections and paths)
+    // ---------------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoneyNest — System Design Flowcharts</title>
+<style>
+:root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#111827;background:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:#fff}
+header{padding:26px 34px 18px;border-bottom:1px solid #dbe3f0;background:#fff}
+h1{margin:0;color:#182B59;font-size:25px}
+header p{margin:8px 0 0;color:#374151;font-size:14px}
+main{width:min(100%,1900px);margin:auto;padding:22px}
+section{margin:0 0 26px;border:1px solid #d7dfec;border-radius:12px;background:#fff;overflow:hidden}
+.head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid #e5e7eb;background:#fff}
+h2{margin:0;color:#182B59;font-size:19px}
+.buttons{display:flex;gap:10px;flex-wrap:wrap}
+button{padding:10px 15px;border:1px solid #182B59;border-radius:7px;background:#182B59;color:#fff;font-size:14px;font-weight:650;cursor:pointer}
+button.alt{background:#fff;color:#182B59}
+button:focus-visible{outline:3px solid #7895E8;outline-offset:2px}
+.diagram{min-height:220px;padding:18px;overflow:auto;text-align:center;background:#fff}
+.diagram svg{display:block;margin:auto;max-width:100%;height:auto;background:#fff}
+.status{padding:0 18px 12px;color:#4b5563;font-size:13px}
+.status.error{color:#b91c1c}
+.note{padding:0 18px 16px;color:#4b5563;font-size:12px}
+@media(max-width:640px){header{padding:20px}main{padding:12px}.diagram{padding:8px}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head>
+<body>
+<header><h1>MoneyNest System Design</h1><p>Source-based architecture and user flow · white canvas · dark-blue connectors · light-blue process nodes</p></header>
+<main>
+<section>
+<div class="head"><h2>6.1 Architecture Diagram</h2><div class="buttons"><button onclick="downloadPng('architecture')">Download as PNG</button><button class="alt" onclick="downloadSvg('architecture')">Download as SVG</button></div></div>
+<div id="architecture-diagram" class="diagram" aria-live="polite"></div>
+<div id="architecture-status" class="status">Rendering…</div>
+<div class="note">Flutter calls Firebase Authentication and Cloud Firestore directly. Profile photos use app documents and SharedPreferences; no Firebase Storage photo operations remain in the current Dart implementation.</div>
+</section>
+<section>
+<div class="head"><h2>6.2 User Flow</h2><div class="buttons"><button onclick="downloadPng('userflow')">Download as PNG</button><button class="alt" onclick="downloadSvg('userflow')">Download as SVG</button></div></div>
+<div id="userflow-diagram" class="diagram" aria-live="polite"></div>
+<div id="userflow-status" class="status">Rendering…</div>
+<div class="note">Includes registration, income setup, expense and goal operations, notifications, local profile-photo management, reset, and logout.</div>
+</section>
+</main>
+<script>
+mermaid.initialize({
+  startOnLoad:false,securityLevel:"strict",theme:"base",htmlLabels:false,
+  themeVariables:{background:"#FFFFFF",primaryColor:"#EAF2FF",primaryTextColor:"#111827",primaryBorderColor:"#182B59",lineColor:"#182B59",secondaryColor:"#F4F8FF",tertiaryColor:"#FFFFFF",fontFamily:'Inter, "Segoe UI", Arial, sans-serif',fontSize:"16px",edgeLabelBackground:"#FFFFFF"},
+  flowchart:{htmlLabels:false,curve:"basis",nodeSpacing:52,rankSpacing:64,padding:18,useMaxWidth:false}
+});
+const architecture=[
+"flowchart LR",
+"U([User]) --> UI",
+"subgraph CLIENT[MoneyNest Flutter client]",
+"direction TB",
+"UI[Flutter UI: Splash, AuthGate, Login, Registration]",
+"AS[AuthService: email and password flows]",
+"SH[MainNavigationPage: Dashboard, Transactions, Goals, Analysis, Profile]",
+"UPS[UserProfileService]",
+"ES[ExpenseService]",
+"GS[GoalService]",
+"LP[LocalProfilePhotoService]",
+"GAL[Device gallery via Image Picker]",
+"DOC[(App documents: profile_photos/uid_timestamp.ext)]",
+"PREF[(SharedPreferences: local photo paths and notification preferences)]",
+"NS[NotificationService]",
+"DN[Android local notifications]",
+"UI --> AS",
+"UI --> SH",
+"SH --> UPS",
+"SH --> ES",
+"SH --> GS",
+"SH --> LP",
+"GAL --> LP",
+"LP --> DOC",
+"LP --> PREF",
+"PREF --> LP",
+"SH --> NS",
+"NS --> PREF",
+"NS --> DN",
+"end",
+"subgraph FB[Firebase-managed backend]",
+"direction TB",
+"FA[Firebase Authentication: auth state and UID]",
+"DB[(Cloud Firestore: users/uid; usernames/lowercase username; users/uid/expenses; users/uid/goals)]",
+"end",
+"AS -->|create account or sign in| FA",
+"FA -->|authStateChanges| UI",
+"AS -->|atomic profile and username reservation| DB",
+"UPS <-->|profile stream and updates| DB",
+"ES <-->|expense CRUD and live stream| DB",
+"GS <-->|goal CRUD and live stream| DB",
+"NOAPI[No custom application server or Cloud Functions flow found]",
+"UI -.-> NOAPI",
+"classDef p fill:#EAF2FF,stroke:#182B59,color:#111827,stroke-width:1.5px",
+"classDef data fill:#F4F8FF,stroke:#182B59,color:#111827,stroke-width:1.7px",
+"class U,UI,AS,SH,UPS,ES,GS,LP,GAL,NS,DN,FA,NOAPI p",
+"class DOC,PREF,DB data"
+].join("\n");
+const userflow=[
+"flowchart TB",
+"START([Start]) --> SPLASH[Launch and splash screen]",
+"SPLASH --> AUTH{Firebase auth state}",
+"AUTH -->|Signed out| LOGIN[Login]",
+"LOGIN --> LC{Credentials accepted?}",
+"LC -->|No| LOGIN",
+"LC -->|Yes| AUTH",
+"LOGIN -->|Sign Up| REG[Registration: full name, username, email, profession, password]",
+"REG --> VALID{Form valid?}",
+"VALID -->|No| REG",
+"VALID -->|Yes| CREATE[Create Firebase Authentication account]",
+"CREATE --> BATCH[Atomic Firestore writes: users/uid and usernames/usernameLower]",
+"BATCH --> REGOK{Both writes succeeded?}",
+"REGOK -->|No| REGERR[Show error and roll back new Auth account]",
+"REGERR --> REG",
+"REGOK -->|Yes| AUTH",
+"AUTH -->|Signed in| READ[Read users/uid profile]",
+"READ --> DOCOK{Profile exists and loads?}",
+"DOCOK -->|No or error| PERR[Profile error state]",
+"PERR -->|Logout| LOGIN",
+"DOCOK -->|Yes| INCOME{Valid monthly income saved?}",
+"INCOME -->|No| SETUP[Initial income setup]",
+"SETUP --> IV{Income valid and save succeeds?}",
+"IV -->|No| SETUP",
+"IV -->|Yes| SHELL[Main navigation shell]",
+"INCOME -->|Yes| SHELL",
+"SHELL --> DASH[Dashboard]",
+"SHELL --> TRANS[Transactions]",
+"SHELL --> GOALS[Savings Goals]",
+"SHELL --> ANALYSIS[Analysis]",
+"SHELL --> PROFILE[Profile]",
+"DASH --> EI[Edit monthly income]",
+"EI --> WI[Update users/uid monthlyIncome]",
+"WI --> DASH",
+"DASH --> AE[Add expense]",
+"TRANS --> AE",
+"TRANS --> EE[Edit expense]",
+"TRANS --> DE[Confirm and delete expense]",
+"AE --> SAVE[Create expense document in Firestore]",
+"SAVE --> SAVED{Save succeeded?}",
+"SAVED -->|Yes| EN[Optional expense notification if enabled]",
+"SAVED -->|No| EERR[Show error; no success notification]",
+"EN --> TRANS",
+"EERR --> AE",
+"EE --> UPDATE[Update expense document]",
+"UPDATE --> TRANS",
+"DE --> TRANS",
+"GOALS --> AG[Add goal]",
+"GOALS --> EG[Edit goal]",
+"GOALS --> DG[Confirm and delete goal]",
+"AG --> SG[Create or update goal in Firestore]",
+"EG --> SG",
+"SG --> ACH{currentAmount >= targetAmount?}",
+"ACH -->|Achieved and enabled| GN[Optional achievement notification; duplicate state tracked locally]",
+"ACH -->|Not achieved or disabled| GOALS",
+"GN --> GOALS",
+"DG --> GOALS",
+"PROFILE --> EP[Edit profile: name, age, gender, profession, income]",
+"EP --> SP[Update users/uid profile]",
+"SP --> PROFILE",
+"PROFILE --> PHOTO{Photo action}",
+"PHOTO -->|Change| PICK[Choose image from gallery]",
+"PICK --> PICKED{Image selected?}",
+"PICKED -->|Cancelled| PROFILE",
+"PICKED -->|Selected| LOCAL[Copy to app documents; save UID-keyed path in SharedPreferences]",
+"LOCAL --> PROFILE",
+"PHOTO -->|Remove| REMOVE[Delete local file and saved path]",
+"REMOVE --> PROFILE",
+"PROFILE --> SETTINGS[Settings]",
+"SETTINGS --> NP[Notification preferences]",
+"NP --> TOGGLE[Toggle goal and expense notifications in SharedPreferences]",
+"TOGGLE --> SETTINGS",
+"SETTINGS --> RESET{Confirm reset twice?}",
+"RESET -->|No| SETTINGS",
+"RESET -->|Yes| CLEAR[Delete expenses and goals; clear monthlyIncome]",
+"CLEAR --> SETUP",
+"SETTINGS --> LOGOUT[Logout]",
+"LOGOUT --> LOGIN",
+"classDef process fill:#EAF2FF,stroke:#182B59,color:#111827,stroke-width:1.5px",
+"classDef decision fill:#F4F8FF,stroke:#182B59,color:#111827,stroke-width:1.7px",
+"classDef terminal fill:#FFFFFF,stroke:#182B59,color:#111827,stroke-width:2px",
+"class START terminal",
+"class AUTH,LC,VALID,REGOK,DOCOK,INCOME,IV,SAVED,ACH,PICKED,RESET decision"
+].join("\n");
+async function render(id,source){
+  const target=document.getElementById(id+"-diagram"),status=document.getElementById(id+"-status");
+  try{
+    const result=await mermaid.render(id+"-svg",source);
+    target.innerHTML=result.svg;
+    const svg=target.querySelector("svg");
+    svg.setAttribute("role","img");
+    svg.setAttribute("aria-label",id==="architecture"?"MoneyNest architecture diagram":"MoneyNest user flow diagram");
+    svg.setAttribute("preserveAspectRatio","xMidYMid meet");
+    status.textContent="Diagram rendered. Export includes the complete diagram on a white background.";
+  }catch(error){
+    status.className="status error";
+    status.textContent="Diagram rendering failed: "+(error?.message??error);
+  }
+}
+function cloneForExport(svg){
+  const clone=svg.cloneNode(true),box=(clone.getAttribute("viewBox")||"0 0 1600 1000").trim().split(/[ ,]+/).map(Number);
+  clone.setAttribute("xmlns","http://www.w3.org/2000/svg");
+  clone.setAttribute("width",String(box[2]));clone.setAttribute("height",String(box[3]));
+  const bg=document.createElementNS("http://www.w3.org/2000/svg","rect");
+  bg.setAttribute("x",String(box[0]));bg.setAttribute("y",String(box[1]));bg.setAttribute("width",String(box[2]));bg.setAttribute("height",String(box[3]));bg.setAttribute("fill","#FFFFFF");
+  clone.insertBefore(bg,clone.firstChild);
+  return {clone,box};
+}
+function save(blob,name){
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+window.downloadSvg=function(id){
+  const svg=document.querySelector("#"+id+"-diagram svg");if(!svg)return;
+  const {clone}=cloneForExport(svg);
+  save(new Blob([new XMLSerializer().serializeToString(clone)],{type:"image/svg+xml;charset=utf-8"}),"moneynest-"+id+".svg");
+};
+window.downloadPng=async function(id){
+  const svg=document.querySelector("#"+id+"-diagram svg"),status=document.getElementById(id+"-status");if(!svg)return;
+  try{
+    const {clone,box}=cloneForExport(svg),blob=new Blob([new XMLSerializer().serializeToString(clone)],{type:"image/svg+xml;charset=utf-8"});
+    const imageUrl=URL.createObjectURL(blob),image=new Image(),scale=2,canvas=document.createElement("canvas");
+    image.src=imageUrl;
+    await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("SVG image could not be decoded for PNG export"));});
+    canvas.width=Math.ceil(box[2]*scale);canvas.height=Math.ceil(box[3]*scale);
+    const ctx=canvas.getContext("2d",{alpha:false});ctx.fillStyle="#FFFFFF";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);URL.revokeObjectURL(imageUrl);
+    const png=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("PNG encoding failed")),"image/png"));
+    save(png,"moneynest-"+id+".png");status.textContent="PNG exported at 2× diagram dimensions with a white background.";
+  }catch(error){status.className="status error";status.textContent="PNG export failed: "+(error?.message??error);}
+};
+render("architecture",architecture);
+render("userflow",userflow);
+</script>
+</body>
+</html>
